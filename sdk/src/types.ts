@@ -1,4 +1,5 @@
 import { Address, Transaction } from "stellar-sdk";
+import type { RpcHealthCheckOptions } from './utils/transaction';
 
 // Vault Types
 export interface VaultInfo {
@@ -69,6 +70,8 @@ export interface RebalanceProposal {
   expectedApyImprovement: number; // Basis points
   estimatedGasCost: bigint;
   timestamp: number;
+  // Projected IL exposure of the strategy after the move, in basis points.
+  postRebalanceIlBps: number;
 }
 
 export interface RebalanceHistory {
@@ -264,6 +267,12 @@ export interface TransactionOptions {
   gasPrice?: number;
   timeout?: number;
   skipConfirmation?: boolean;
+  /**
+   * Opt in to checking the Soroban RPC endpoint before submitting. If the
+   * endpoint is unhealthy or does not respond before the timeout, submission
+   * is aborted. Omitting this option preserves the existing behavior.
+   */
+  rpcHealthCheck?: RpcHealthCheckOptions;
 }
 
 // Vault Client Options
@@ -460,6 +469,10 @@ export interface HarvestEfficiencyMetrics {
  * Pause reason categories for vault and rebalance engine pause events.
  * These help monitors and dashboards understand why a system was paused.
  */
+/**
+ * Pause reason categories for vault and rebalance engine pause events.
+ * These help monitors and dashboards understand why a system was paused.
+ */
 export type PauseReason =
   | 'security' // Security concern detected (exploit, suspicious activity)
   | 'circuit_breaker' // Circuit breaker triggered (high volatility, large slippage)
@@ -485,7 +498,7 @@ export interface VaultEvent {
 }
 
 export interface RebalanceEvent {
-  type: "proposal" | "execution" | "failure";
+  type: "proposal" | "execution" | "failure" | "pause" | "unpause";
   strategy: number;
   fromPool?: Address;
   toPool?: Address;

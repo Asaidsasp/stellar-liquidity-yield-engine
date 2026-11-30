@@ -4,8 +4,9 @@
  * Wraps key RPC methods with retry logic for transient errors.
  */
 
-import { SorobanRpc } from 'stellar-sdk';
+import { Account, SorobanRpc, Transaction } from 'stellar-sdk';
 import { withRetry, RetryOptions, DEFAULT_RETRY_OPTIONS } from './retry';
+import { checkRpcHealth, RpcHealthCheckOptions } from './transaction';
 
 /**
  * Retry options specifically for RPC calls.
@@ -15,12 +16,18 @@ export interface RpcRetryOptions extends RetryOptions {
   retryReads?: boolean;
   /** Whether to retry write operations (sendTransaction). Defaults to true. */
   retryWrites?: boolean;
+  /** Opt in to checking endpoint health before each transaction submission. */
+  rpcHealthCheck?: RpcHealthCheckOptions;
 }
 
-const DEFAULT_RPC_RETRY_OPTIONS: Required<RpcRetryOptions> = {
+type ResolvedRpcRetryOptions = Required<Omit<RpcRetryOptions, 'rpcHealthCheck'>> &
+  Pick<RpcRetryOptions, 'rpcHealthCheck'>;
+
+const DEFAULT_RPC_RETRY_OPTIONS: ResolvedRpcRetryOptions = {
   ...DEFAULT_RETRY_OPTIONS,
   retryReads: true,
   retryWrites: true,
+  rpcHealthCheck: undefined,
 };
 
 /**
@@ -28,7 +35,7 @@ const DEFAULT_RPC_RETRY_OPTIONS: Required<RpcRetryOptions> = {
  */
 export class RetryRpcServer {
   private server: SorobanRpc.Server;
-  private options: Required<RpcRetryOptions>;
+  private options: ResolvedRpcRetryOptions;
 
   constructor(server: SorobanRpc.Server, options: RpcRetryOptions = {}) {
     this.server = server;
@@ -38,7 +45,7 @@ export class RetryRpcServer {
   /**
    * Get account with retry for transient errors.
    */
-  async getAccount(address: string): Promise<SorobanRpc.Api.AccountResponse> {
+  async getAccount(address: string): Promise<Account> {
     if (!this.options.retryReads) {
       return this.server.getAccount(address);
     }
@@ -54,7 +61,7 @@ export class RetryRpcServer {
    * Simulate transaction with retry for transient errors.
    */
   async simulateTransaction(
-    transaction: SorobanRpc.Api.SimulateTransactionRequest
+    transaction: Transaction
   ): Promise<SorobanRpc.Api.SimulateTransactionResponse> {
     if (!this.options.retryReads) {
       return this.server.simulateTransaction(transaction);
@@ -71,8 +78,12 @@ export class RetryRpcServer {
    * Send transaction with retry for transient errors.
    */
   async sendTransaction(
-    transaction: SorobanRpc.Api.SendTransactionRequest
-  ): Promise<SorobanRpc.Api.SendTransactionResponse> {
+    transaction: Parameters<SorobanRpc.Server['sendTransaction']>[0]
+  ): ReturnType<SorobanRpc.Server['sendTransaction']> {
+    if (this.options.rpcHealthCheck) {
+      await checkRpcHealth(this.server, this.options.rpcHealthCheck);
+    }
+
     if (!this.options.retryWrites) {
       return this.server.sendTransaction(transaction);
     }
@@ -89,7 +100,7 @@ export class RetryRpcServer {
    */
   async getTransaction(
     hash: string
-  ): Promise<SorobanRpc.GetTransactionResponse> {
+  ): Promise<SorobanRpc.Api.GetTransactionResponse> {
     if (!this.options.retryReads) {
       return this.server.getTransaction(hash);
     }
@@ -104,7 +115,7 @@ export class RetryRpcServer {
   /**
    * Get latest ledger with retry for transient errors.
    */
-  async getLatestLedger(): Promise<SorobanRpc.Api.LedgerSequenceResponse> {
+  async getLatestLedger(): Promise<SorobanRpc.Api.GetLatestLedgerResponse> {
     if (!this.options.retryReads) {
       return this.server.getLatestLedger();
     }
@@ -120,8 +131,8 @@ export class RetryRpcServer {
    * Get events with retry for transient errors.
    */
   async getEvents(
-    request: SorobanRpc.Api.GetEventsRequest
-  ): Promise<SorobanRpc.Api.GetEventsResponse> {
+    request: Parameters<SorobanRpc.Server["getEvents"]>[0]
+  ): Promise<Awaited<ReturnType<SorobanRpc.Server["getEvents"]>>> {
     if (!this.options.retryReads) {
       return this.server.getEvents(request);
     }
